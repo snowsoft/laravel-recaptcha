@@ -420,4 +420,64 @@ class ReCaptchaBuilder
         return '<div class="cf-turnstile" data-sitekey="' . $key . '" data-theme="' . $th . '"></div>'
             . '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>';
     }
+
+    /**
+     * Server-side Cloudflare Turnstile token verification.
+     *
+     * @return array{success: bool, error_codes: string[], hostname?: string}
+     */
+    public static function verifyTurnstile(string $token, string $secretKey, ?string $remoteIp = null): array
+    {
+        if (trim($token) === '' || trim($secretKey) === '') {
+            return ['success' => false, 'error_codes' => ['missing-input-response']];
+        }
+
+        $payload = [
+            'secret' => $secretKey,
+            'response' => $token,
+        ];
+        if ($remoteIp !== null && $remoteIp !== '') {
+            $payload['remoteip'] = $remoteIp;
+        }
+
+        $ch = curl_init('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+        if ($ch === false) {
+            return ['success' => false, 'error_codes' => ['curl-init-failed']];
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_POSTFIELDS => http_build_query($payload),
+        ]);
+        $raw = curl_exec($ch);
+        unset($ch);
+
+        if (!is_string($raw) || $raw === '') {
+            return ['success' => false, 'error_codes' => ['network-error']];
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return ['success' => false, 'error_codes' => ['invalid-json']];
+        }
+
+        return [
+            'success' => !empty($decoded['success']),
+            'error_codes' => is_array($decoded['error-codes'] ?? null) ? $decoded['error-codes'] : [],
+            'hostname' => isset($decoded['hostname']) ? (string) $decoded['hostname'] : '',
+        ];
+    }
+
+    /**
+     * Validates a reCAPTCHA v3 verification response against a minimum score threshold.
+     */
+    public static function passesScoreThreshold(array $response, float $minScore = 0.5): bool
+    {
+        if (empty($response['success'])) {
+            return false;
+        }
+        $score = isset($response['score']) ? (float) $response['score'] : 0.0;
+        return $score >= max(0.0, min(1.0, $minScore));
+    }
 }
