@@ -389,7 +389,35 @@ class ReCaptchaBuilder
      */
     public function getOnLoadCallback(): string
     {
-
         return "";
+    }
+
+    /**
+     * Core Web Vitals friendly lazy-loader: defers loading Google reCAPTCHA until
+     * the visitor's first interaction (pointerdown, keydown, touchstart, focusin, submit).
+     */
+    public function htmlLazyScriptSnippet(array $configuration = []): string
+    {
+        $url = $this->api_js_url;
+        if (!empty($configuration)) {
+            $sep = str_contains($url, '?') ? '&' : '?';
+            $url .= $sep . http_build_query($configuration);
+        }
+        $safeUrl = json_encode($url, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+
+        return '<script>(function(){var l=false;function load(){if(l)return;l=true;var s=document.createElement("script");s.src='
+            . $safeUrl
+            . ';s.async=true;s.defer=true;document.head.appendChild(s);}["pointerdown","keydown","touchstart","focusin","submit"].forEach(function(e){window.addEventListener(e,load,{once:true,passive:true});});})();</script>';
+    }
+
+    /**
+     * Optional Cloudflare Turnstile drop-in widget + lazy script helper.
+     */
+    public static function htmlTurnstileSnippet(string $siteKey, string $theme = 'auto'): string
+    {
+        $key = htmlspecialchars($siteKey, ENT_QUOTES, 'UTF-8');
+        $th = in_array($theme, ['auto', 'light', 'dark'], true) ? $theme : 'auto';
+        return '<div class="cf-turnstile" data-sitekey="' . $key . '" data-theme="' . $th . '"></div>'
+            . '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>';
     }
 }
